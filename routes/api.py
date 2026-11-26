@@ -1625,20 +1625,31 @@ def gia_data():
 
     target_hours = 100
 
-    # Query attendance inconsistencies for flags/punctuality
-    inconsistencies = (
-        AttendanceInconsistency.query.filter(
-            AttendanceInconsistency.user_id == user_id,
-            db.extract("year", AttendanceInconsistency.date) == year,
-            db.extract("month", AttendanceInconsistency.date) == month,
-        )
-        .order_by(AttendanceInconsistency.date.desc(), AttendanceInconsistency.id.desc())
-        .all()
-    )
+    special_ids = get_special_ids()
+    is_admin = current_user.role in ["superadmin", "admin"]
+    is_special = bool(user_id and str(user_id).strip() in special_ids)
 
-    late_count = sum(1 for inc in inconsistencies if inc.issue_type == "Late")
-    early_out_count = sum(1 for inc in inconsistencies if inc.issue_type == "Early Out")
-    overtime_count = sum(1 for inc in inconsistencies if inc.issue_type == "Overtime")
+    # Do not show flags for special user IDs on GIA dashboard
+    if not is_admin and is_special:
+        inconsistencies = []
+        late_count = 0
+        early_out_count = 0
+        overtime_count = 0
+    else:
+        # Query attendance inconsistencies for flags/punctuality
+        inconsistencies = (
+            AttendanceInconsistency.query.filter(
+                AttendanceInconsistency.user_id == user_id,
+                db.extract("year", AttendanceInconsistency.date) == year,
+                db.extract("month", AttendanceInconsistency.date) == month,
+            )
+            .order_by(AttendanceInconsistency.date.desc(), AttendanceInconsistency.id.desc())
+            .all()
+        )
+
+        late_count = sum(1 for inc in inconsistencies if inc.issue_type == "Late")
+        early_out_count = sum(1 for inc in inconsistencies if inc.issue_type == "Early Out")
+        overtime_count = sum(1 for inc in inconsistencies if inc.issue_type == "Overtime")
 
     # Group daily hours for bar/trend visualization
     import calendar
@@ -1662,6 +1673,7 @@ def gia_data():
         "target_hours": target_hours,
         "today_hours": round(today_hours, 2),
         "active_days": len(active_dates),
+        "hide_flags": bool(not is_admin and is_special),
         "flags": {
             "late": late_count,
             "early_out": early_out_count,

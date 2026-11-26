@@ -5,6 +5,7 @@ from flask_login import current_user, login_required
 
 from models.models import AttendanceInconsistency, GlobalSettings, Schedule, db
 from utils.decorators import gia_required
+from utils.network import get_special_ids
 from utils.timezone import get_now
 
 gia_bp = Blueprint("gia", __name__)
@@ -14,12 +15,16 @@ def check_attendance_flags(attendance_entry) -> None:
     """Check and record attendance inconsistencies (late arrivals, early departures, overtime).
 
     Accounts for split shifts (primary vs second shift) and respects global settings.
-    Excludes Sundays (day off with no scheduled shifts).
+    Excludes Sundays (day off with no scheduled shifts) and special user IDs.
     """
     settings = GlobalSettings.get()
     strict_mode = settings.enable_strict_schedule if settings else False
 
     if not strict_mode or not attendance_entry or not attendance_entry.clock_in:
+        return
+
+    special_ids = get_special_ids()
+    if attendance_entry.user_id and str(attendance_entry.user_id).strip() in special_ids:
         return
 
     record_date = attendance_entry.date

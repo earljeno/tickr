@@ -298,3 +298,52 @@ def test_ip_whitelist_allows_dashboard_view_but_blocks_clocking(gia_client, monk
     out_data = clock_out_res.get_json()
     assert out_data["success"] is False
     assert "Your device is not allowed" in out_data["error"]
+
+
+def test_special_user_hide_flags_gia(gia_client, app, monkeypatch):
+    """Users in SPECIAL_USER_IDS have their flags hidden on GIA portal."""
+    from models.models import AttendanceInconsistency
+
+    with app.app_context():
+        inc = AttendanceInconsistency(
+            user_id="2024001",
+            date=date.today(),
+            issue_type="Late",
+            details="Arrived late",
+        )
+        db.session.add(inc)
+        db.session.commit()
+
+    monkeypatch.setenv("SPECIAL_USER_IDS", "2024001")
+
+    # GIA request: flags hidden
+    gia_res = gia_client.get("/api/gia-data?user_id=2024001")
+    assert gia_res.status_code == 200
+    gia_summary = gia_res.get_json()["summary"]
+    assert gia_summary["hide_flags"] is True
+    assert gia_summary["flags"]["total_inconsistencies"] == 0
+    assert len(gia_summary["inconsistencies"]) == 0
+
+
+def test_special_user_flags_admin_visible(admin_client, app, monkeypatch):
+    """Admin can view attendance flags of users even if in SPECIAL_USER_IDS."""
+    from models.models import AttendanceInconsistency
+
+    with app.app_context():
+        inc = AttendanceInconsistency(
+            user_id="2024001",
+            date=date.today(),
+            issue_type="Late",
+            details="Arrived late",
+        )
+        db.session.add(inc)
+        db.session.commit()
+
+    monkeypatch.setenv("SPECIAL_USER_IDS", "2024001")
+
+    # Admin request: flags visible
+    admin_res = admin_client.get("/api/gia-data?user_id=2024001")
+    assert admin_res.status_code == 200
+    admin_summary = admin_res.get_json()["summary"]
+    assert admin_summary["hide_flags"] is False
+    assert admin_summary["flags"]["late"] >= 1

@@ -239,15 +239,22 @@ async function loadRecords() {
             }
         }
         if (targetPercentageLabel) {
-            targetPercentageLabel.textContent = `${progressPct.toFixed(1)}% of 100%`;
+            targetPercentageLabel.textContent = `${progressPct.toFixed(1)}% of 100 hr quota`;
         }
 
         // Attendance Inconsistencies / Flags Summary
         const flagsSummaryText = document.getElementById('flagsSummaryText');
         const viewFlagsBtn = document.getElementById('viewFlagsBtn');
+        const flagsStatLabel = document.querySelector('#flagsStatCard .stat-label');
         const inconsistencies = summary.inconsistencies || [];
 
-        if (flagsSummaryText) {
+        if (summary.hide_flags) {
+            if (flagsStatLabel) flagsStatLabel.textContent = 'Active Duty Days';
+            if (flagsSummaryText) flagsSummaryText.style.display = 'none';
+            if (viewFlagsBtn) viewFlagsBtn.classList.add('d-none');
+        } else if (flagsSummaryText) {
+            flagsSummaryText.style.display = '';
+            if (flagsStatLabel) flagsStatLabel.textContent = 'Active Days & Flags';
             const flags = summary.flags || {};
             const totalFlags = (flags.late || 0) + (flags.early_out || 0) + (flags.overtime || 0);
             if (totalFlags > 0) {
