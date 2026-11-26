@@ -2,15 +2,7 @@ import os
 
 from flask import has_request_context, request
 
-DEFAULT_WHITELIST = {
-    "localhost",
-    "127.0.0.1",
-    "::1",
-    "172.16.255.237",  # GIA Station
-    "172.16.255.236",  # Printing 1
-    "172.16.254.255",  # Printing 2
-}
-
+DEFAULT_WHITELIST: set[str] = set()
 DEFAULT_SPECIAL_IDS: set[str] = set()
 
 

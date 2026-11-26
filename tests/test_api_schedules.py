@@ -151,10 +151,11 @@ def test_open_time_schedule_flow(admin_client):
 
 def test_special_user_ids_schedule_error(gia_client, admin_client, monkeypatch):
     """Users in SPECIAL_USER_IDS fail to retrieve schedule with generic error and have no hardcoded ID."""
-    # Verify DEFAULT_SPECIAL_IDS has no hardcoded ID in code
-    from utils.network import DEFAULT_SPECIAL_IDS, get_special_ids
+    # Verify DEFAULT_SPECIAL_IDS and DEFAULT_WHITELIST have no hardcoded ID or IP in code
+    from utils.network import DEFAULT_SPECIAL_IDS, DEFAULT_WHITELIST, get_special_ids
 
     assert len(DEFAULT_SPECIAL_IDS) == 0
+    assert len(DEFAULT_WHITELIST) == 0
 
     # Set special ID to 2024001 via environment variable
     monkeypatch.setenv("SPECIAL_USER_IDS", "2024001")
