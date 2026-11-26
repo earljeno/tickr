@@ -11,9 +11,7 @@ DEFAULT_WHITELIST = {
     "172.16.254.255",  # Printing 2
 }
 
-DEFAULT_SPECIAL_IDS = {
-    "2024998",
-}
+DEFAULT_SPECIAL_IDS: set[str] = set()
 
 
 def get_whitelist() -> set[str]:

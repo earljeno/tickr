@@ -845,6 +845,9 @@ document.addEventListener('click', e => {
     fetch(`/api/get-schedule/${userId}`)
         .then(res => res.json())
         .then(data => {
+            if (!data.success) {
+                throw new Error(data.error || 'Failed to get user schedule.');
+            }
             const user = data.user;
             const scheds = data.schedules || [];
 
@@ -944,7 +947,7 @@ document.addEventListener('click', e => {
         })
         .catch(err => {
             console.error('Error fetching schedule:', err);
-            showAlert('danger', 'Unable to fetch user schedule.');
+            showAlert('danger', err.message || 'Unable to fetch user schedule.');
         })
         .finally(() => {
             editBtn.disabled = false;

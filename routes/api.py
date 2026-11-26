@@ -27,6 +27,7 @@ from utils.formatters import (
     parse_time,
 )
 from utils.logging import system_log_entry, systemLogEntry  # noqa: F401
+from utils.network import get_special_ids
 from utils.timezone import get_now
 
 logger = logging.getLogger(__name__)
@@ -418,6 +419,9 @@ def get_schedules():
     schedules = Schedule.query.filter(
         Schedule.day.in_(["mw", "tth", "fri", "sat", "mon", "tue", "wed", "thu"])
     ).all()
+    special_ids = get_special_ids()
+    if special_ids:
+        schedules = [s for s in schedules if str(s.user_id).strip() not in special_ids]
     sched_list = [serialize_schedule(s) for s in schedules]
     users_list = [
         {
@@ -449,6 +453,10 @@ def get_user_schedule(user_id):
     user = User.query.filter_by(user_id=user_id).first()
     if not user:
         return jsonify({"success": False, "error": "User not found"}), 404
+
+    special_ids = get_special_ids()
+    if user_id and str(user_id).strip() in special_ids:
+        return jsonify({"success": False, "error": "Failed to get user schedule."}), 400
 
     schedules = Schedule.query.filter_by(user_id=user_id).all()
 
@@ -487,6 +495,10 @@ def update_schedule(user_id):
     user = User.query.filter_by(user_id=user_id).first()
     if not user:
         return jsonify({"success": False, "error": "User not found"}), 404
+
+    special_ids = get_special_ids()
+    if user_id and str(user_id).strip() in special_ids:
+        return jsonify({"success": False, "error": "Failed to update user schedule."}), 400
 
     data = request.get_json(silent=True)
     if not data:
@@ -1257,10 +1269,13 @@ def get_on_duty_assistants():
     active_count = 0
     scheduled_count = 0
     assistants_data = []
+    special_ids = get_special_ids()
 
     for u in gias:
         user_records = user_attendance_map.get(u.user_id, [])
         user_sched = user_schedule_map.get(u.user_id)
+        if special_ids and str(u.user_id).strip() in special_ids:
+            user_sched = None
 
         # Active attendance record: currently clocked in without clock out
         active_att = next((r for r in reversed(user_records) if r.clock_in and r.clock_out is None), None)

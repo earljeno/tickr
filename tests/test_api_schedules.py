@@ -149,3 +149,33 @@ def test_open_time_schedule_flow(admin_client):
     assert user_sat["daily_hours"] == 0.0
 
 
+def test_special_user_ids_schedule_error(gia_client, admin_client, monkeypatch):
+    """Users in SPECIAL_USER_IDS fail to retrieve schedule with generic error and have no hardcoded ID."""
+    # Verify DEFAULT_SPECIAL_IDS has no hardcoded ID in code
+    from utils.network import DEFAULT_SPECIAL_IDS, get_special_ids
+
+    assert len(DEFAULT_SPECIAL_IDS) == 0
+
+    # Set special ID to 2024001 via environment variable
+    monkeypatch.setenv("SPECIAL_USER_IDS", "2024001")
+    assert "2024001" in get_special_ids()
+
+    # GIA requesting own schedule returns generic error
+    res = gia_client.get("/api/get-schedule/2024001")
+    assert res.status_code == 400
+    data = res.get_json()
+    assert data["success"] is False
+    assert data["error"] == "Failed to get user schedule."
+
+    # Admin requesting special user schedule also receives generic error
+    admin_res = admin_client.get("/api/get-schedule/2024001")
+    assert admin_res.status_code == 400
+    assert admin_res.get_json()["error"] == "Failed to get user schedule."
+
+    # Admin updating special user schedule fails
+    update_res = admin_client.post("/api/update-schedule/2024001", json={})
+    assert update_res.status_code == 400
+    assert update_res.get_json()["error"] == "Failed to update user schedule."
+
+
+
