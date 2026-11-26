@@ -3,6 +3,7 @@ import io
 import logging
 import re
 import traceback
+from collections import defaultdict
 from datetime import date, datetime, time, timedelta
 
 import pandas as pd
@@ -1157,6 +1158,315 @@ def status():
     )
 
 
+@api_bp.route("/on-duty", methods=["GET"])
+@login_required
+def get_on_duty_assistants():
+    """Retrieve the real-time on-duty status of student assistants (GIAs) today.
+
+    Identifies:
+    1. Who is Active / Present right now (currently clocked in today).
+    2. Who is On Duty based on schedule (scheduled for duty at current time, not clocked in).
+    3. Who has upcoming shifts today or completed earlier shifts today.
+    Includes the logged-in user with an `is_current_user` flag so they are aware who is on duty with them.
+    """
+    now_dt = get_now()
+    today = now_dt.date()
+    now_time = now_dt.time()
+
+    day_name = now_dt.strftime("%A").lower()
+    day_short_map = {
+        "monday": "mon",
+        "tuesday": "tue",
+        "wednesday": "wed",
+        "thursday": "thu",
+        "friday": "fri",
+        "saturday": "sat",
+    }
+    block_map = {
+        "monday": "mw",
+        "wednesday": "mw",
+        "tuesday": "tth",
+        "thursday": "tth",
+        "friday": "fri",
+        "saturday": "sat",
+    }
+    short_day = day_short_map.get(day_name)
+    target_block = block_map.get(day_name)
+
+    global_settings = GlobalSettings.get()
+    allowed_early_in = global_settings.allowed_early_in_mins if global_settings else 15
+
+    # Fetch all active GIAs
+    gias = (
+        User.query.filter(User.role == "gia", User.status == "active")
+        .order_by(User.first_name, User.last_name)
+        .all()
+    )
+
+    current_uid = str(current_user.user_id) if current_user.is_authenticated else ""
+    current_lab = (getattr(current_user, "laboratory", "") or "").strip()
+
+    if not gias:
+        return (
+            jsonify(
+                {
+                    "success": True,
+                    "assistants": [],
+                    "counts": {"active": 0, "scheduled": 0, "total_on_duty": 0, "total_today": 0},
+                    "current_user_id": current_uid,
+                    "current_user_lab": current_lab,
+                    "server_time": now_dt.strftime("%I:%M %p").lstrip("0"),
+                    "server_date": now_dt.strftime("%A, %B %d, %Y"),
+                }
+            ),
+            200,
+        )
+
+    gia_ids = [u.user_id for u in gias]
+
+    # Fetch today's attendance records for all GIAs
+    attendances = (
+        Attendance.query.filter(
+            Attendance.user_id.in_(gia_ids),
+            Attendance.date == today,
+        )
+        .order_by(Attendance.id.asc())
+        .all()
+    )
+    user_attendance_map = defaultdict(list)
+    for att in attendances:
+        user_attendance_map[att.user_id].append(att)
+
+    # Fetch today's schedules for all GIAs
+    valid_schedule_days = [d for d in [short_day, target_block] if d]
+    schedules = (
+        Schedule.query.filter(
+            Schedule.user_id.in_(gia_ids),
+            Schedule.day.in_(valid_schedule_days),
+        ).all()
+        if valid_schedule_days
+        else []
+    )
+
+    # Priority: short_day overrides target_block
+    user_schedule_map = {}
+    for s in schedules:
+        if s.user_id not in user_schedule_map or s.day == short_day:
+            user_schedule_map[s.user_id] = s
+
+    active_count = 0
+    scheduled_count = 0
+    assistants_data = []
+
+    for u in gias:
+        user_records = user_attendance_map.get(u.user_id, [])
+        user_sched = user_schedule_map.get(u.user_id)
+
+        # Active attendance record: currently clocked in without clock out
+        active_att = next((r for r in reversed(user_records) if r.clock_in and r.clock_out is None), None)
+
+        # Build schedule windows
+        shift_windows = []
+        schedule_display_text = "No scheduled shift today"
+
+        if user_sched:
+            is_open_time = bool(getattr(user_sched, "is_open_time", False))
+            if is_open_time:
+                office_start = (
+                    global_settings.default_start
+                    if global_settings and global_settings.default_start
+                    else time(7, 30)
+                )
+                office_end = (
+                    global_settings.default_end
+                    if global_settings and global_settings.default_end
+                    else time(20, 30)
+                )
+                shift_windows.append(
+                    {
+                        "type": "open",
+                        "start": office_start,
+                        "end": office_end,
+                        "display": "Open Time (Flexible)",
+                    }
+                )
+                schedule_display_text = "Open Time (Flexible)"
+            else:
+                parts = []
+                if user_sched.start_time and user_sched.end_time:
+                    p_disp = f"{user_sched.start_time.strftime('%I:%M %p').lstrip('0')} - {user_sched.end_time.strftime('%I:%M %p').lstrip('0')}"
+                    shift_windows.append(
+                        {
+                            "type": "primary",
+                            "start": user_sched.start_time,
+                            "end": user_sched.end_time,
+                            "display": p_disp,
+                        }
+                    )
+                    parts.append(p_disp)
+
+                if (
+                    getattr(user_sched, "is_split_shift", False)
+                    and user_sched.split_start_time
+                    and user_sched.split_end_time
+                ):
+                    s_disp = f"{user_sched.split_start_time.strftime('%I:%M %p').lstrip('0')} - {user_sched.split_end_time.strftime('%I:%M %p').lstrip('0')}"
+                    shift_windows.append(
+                        {
+                            "type": "split",
+                            "start": user_sched.split_start_time,
+                            "end": user_sched.split_end_time,
+                            "display": s_disp,
+                        }
+                    )
+                    parts.append(f"Split: {s_disp}")
+
+                if parts:
+                    schedule_display_text = " | ".join(parts)
+
+        # Match current window and upcoming window
+        current_window = None
+        upcoming_window = None
+
+        for w in shift_windows:
+            w_start_dt = datetime.combine(today, w["start"], tzinfo=now_dt.tzinfo)
+            w_early_dt = (w_start_dt - timedelta(minutes=allowed_early_in)).time()
+            if w_early_dt <= now_time <= w["end"]:
+                current_window = w
+                break
+            elif now_time < w["start"] and (upcoming_window is None or w["start"] < upcoming_window["start"]):
+                upcoming_window = w
+
+        is_current_user = (str(u.user_id) == current_uid)
+        u_lab = (u.laboratory or "").strip()
+        is_same_lab = bool(current_lab and u_lab and current_lab.lower() == u_lab.lower())
+
+        initials = (
+            f"{(u.first_name[0] if u.first_name else '').upper()}{(u.last_name[0] if u.last_name else '').upper()}"
+        ) or "GA"
+
+        clock_in_time_str = None
+        active_duration_str = None
+
+        if active_att:
+            status = "active"
+            status_label = "Active Now"
+            badge_class = "active"
+            clock_in_time_str = active_att.clock_in.strftime("%I:%M %p").lstrip("0")
+            cin_dt = datetime.combine(today, active_att.clock_in, tzinfo=now_dt.tzinfo)
+            diff = now_dt - cin_dt
+            total_mins = max(0, int(diff.total_seconds() // 60))
+            hours = total_mins // 60
+            mins = total_mins % 60
+            active_duration_str = f"{hours}h {mins}m" if hours > 0 else f"{mins}m"
+            details = f"Clocked in at {clock_in_time_str} ({active_duration_str})"
+            active_count += 1
+            is_on_duty_now = True
+        elif current_window:
+            status = "scheduled"
+            status_label = "Based on Schedule"
+            badge_class = "scheduled"
+            if current_window["type"] == "open":
+                details = "Flexible open shift (Not clocked in)"
+            else:
+                details = f"Scheduled: {current_window['display']} (Not clocked in)"
+            scheduled_count += 1
+            is_on_duty_now = True
+        elif upcoming_window:
+            status = "upcoming"
+            status_label = "Upcoming Shift"
+            badge_class = "upcoming"
+            details = f"Starts at {upcoming_window['start'].strftime('%I:%M %p').lstrip('0')}"
+            is_on_duty_now = False
+        elif user_records and all(r.clock_out is not None for r in user_records):
+            status = "completed"
+            status_label = "Shift Completed"
+            badge_class = "completed"
+            last_out = max(r.clock_out for r in user_records if r.clock_out)
+            details = f"Clocked out at {last_out.strftime('%I:%M %p').lstrip('0')}"
+            is_on_duty_now = False
+        elif user_sched:
+            status = "scheduled_past"
+            status_label = "Shift Ended"
+            badge_class = "completed"
+            details = f"Scheduled window ended ({schedule_display_text})"
+            is_on_duty_now = False
+        else:
+            status = "off_duty"
+            status_label = "Off Duty"
+            badge_class = "off"
+            details = "No scheduled duty today"
+            is_on_duty_now = False
+
+        assistants_data.append(
+            {
+                "user_id": u.user_id,
+                "first_name": u.first_name,
+                "last_name": u.last_name,
+                "full_name": u.full_name,
+                "initials": initials,
+                "laboratory": u.laboratory or "General",
+                "is_current_user": is_current_user,
+                "is_same_lab": is_same_lab,
+                "status": status,
+                "status_label": status_label,
+                "badge_class": badge_class,
+                "is_on_duty_now": is_on_duty_now,
+                "details": details,
+                "clock_in_time": clock_in_time_str,
+                "active_duration": active_duration_str,
+                "schedule_text": schedule_display_text,
+                "has_schedule_today": bool(user_sched),
+            }
+        )
+
+    # Sort order:
+    # 1. Current user if active/scheduled
+    # 2. Other Active users
+    # 3. Other Scheduled users
+    # 4. Upcoming users
+    # 5. Completed / other
+    status_sort_weights = {
+        "active": 1,
+        "scheduled": 2,
+        "upcoming": 3,
+        "completed": 4,
+        "scheduled_past": 5,
+        "off_duty": 6,
+    }
+
+    assistants_data.sort(
+        key=lambda item: (
+            0 if (item["is_current_user"] and item["is_on_duty_now"]) else 1,
+            status_sort_weights.get(item["status"], 99),
+            0 if item["is_same_lab"] else 1,
+            item["first_name"].lower(),
+        )
+    )
+
+    total_today_count = sum(1 for a in assistants_data if a["has_schedule_today"] or a["status"] == "active")
+
+    return (
+        jsonify(
+            {
+                "success": True,
+                "assistants": assistants_data,
+                "counts": {
+                    "active": active_count,
+                    "scheduled": scheduled_count,
+                    "total_on_duty": active_count + scheduled_count,
+                    "total_today": total_today_count,
+                },
+                "current_user_id": current_uid,
+                "current_user_lab": current_lab or "General",
+                "server_time": now_dt.strftime("%I:%M %p").lstrip("0"),
+                "server_date": now_dt.strftime("%A, %B %d, %Y"),
+            }
+        ),
+        200,
+    )
+
+
 def evaluate_attendance_status(record, schedules_by_block=None, settings=None, current_date=None):
     """Evaluate attendance status into generic standard categories:
     - 'Completed': Both clock-in and clock-out are recorded
@@ -1710,9 +2020,7 @@ def trigger_auto_clock_out_strict():
     configured_key = current_app.config.get("CRON_SECRET_KEY") or current_app.config.get("SECRET_KEY")
 
     is_authorized = False
-    if current_user.is_authenticated and current_user.role in ["superadmin", "admin"]:
-        is_authorized = True
-    elif configured_key and cron_key and cron_key == configured_key:
+    if current_user.is_authenticated and current_user.role in ["superadmin", "admin"] or configured_key and cron_key and cron_key == configured_key:
         is_authorized = True
 
     if not is_authorized:

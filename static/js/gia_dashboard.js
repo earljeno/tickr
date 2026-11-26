@@ -58,6 +58,12 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     // 4. Setup Schedule Modal Listener
     setupScheduleModal();
+
+    // 5. Setup and load On-Duty Roster
+    setupOnDutyRoster();
+    await loadOnDutyRoster();
+    // Refresh on-duty roster every 60 seconds
+    setInterval(loadOnDutyRoster, 60000);
 });
 
 function showPage() {
@@ -509,6 +515,7 @@ if (clockBtn) {
                 await loadRecords();
                 await checkButton();
                 manageLiveProgress();
+                await loadOnDutyRoster();
             } else {
                 const errorTitle = document.getElementById("errorTitle");
                 const errorMessage = document.getElementById("errorMessage");
@@ -654,4 +661,339 @@ function setupScheduleModal() {
         hour = hour % 12 || 12;
         return `${hour}:${minute} ${ampm}`;
     }
+}
+
+// ============================================================================
+// On-Duty Roster Controller
+// ============================================================================
+const onDutyState = {
+    scope: 'current', // 'current' or 'all'
+    selectedLab: 'all',
+    assistants: [],
+    counts: { active: 0, scheduled: 0, total_on_duty: 0, total_today: 0 },
+    currentUserLab: '',
+    labsList: []
+};
+
+function setupOnDutyRoster() {
+    const filterCurrentBtn = document.getElementById('filterCurrentlyOnDuty');
+    const filterAllBtn = document.getElementById('filterAllToday');
+    const refreshBtn = document.getElementById('refreshOnDutyBtn');
+    const labMenu = document.getElementById('labFilterMenu');
+
+    if (filterCurrentBtn && filterAllBtn) {
+        filterCurrentBtn.addEventListener('click', () => {
+            if (onDutyState.scope !== 'current') {
+                onDutyState.scope = 'current';
+                filterCurrentBtn.classList.add('active');
+                filterAllBtn.classList.remove('active');
+                renderOnDutyGrid();
+            }
+        });
+
+        filterAllBtn.addEventListener('click', () => {
+            if (onDutyState.scope !== 'all') {
+                onDutyState.scope = 'all';
+                filterAllBtn.classList.add('active');
+                filterCurrentBtn.classList.remove('active');
+                renderOnDutyGrid();
+            }
+        });
+    }
+
+    if (refreshBtn) {
+        refreshBtn.addEventListener('click', async () => {
+            const icon = refreshBtn.querySelector('i');
+            if (icon) icon.classList.add('fa-spin');
+            refreshBtn.disabled = true;
+            try {
+                await loadOnDutyRoster();
+            } finally {
+                if (icon) icon.classList.remove('fa-spin');
+                refreshBtn.disabled = false;
+            }
+        });
+    }
+
+    if (labMenu) {
+        labMenu.addEventListener('click', (e) => {
+            const item = e.target.closest('[data-lab]');
+            if (!item) return;
+            e.preventDefault();
+
+            const lab = item.getAttribute('data-lab');
+            onDutyState.selectedLab = lab;
+
+            // Update active states
+            labMenu.querySelectorAll('[data-lab]').forEach(el => el.classList.remove('active'));
+            item.classList.add('active');
+
+            const selectedTextEl = document.getElementById('selectedLabText');
+            if (selectedTextEl) {
+                selectedTextEl.textContent = lab === 'all' ? 'All Labs' : `Lab ${lab}`;
+            }
+
+            renderOnDutyGrid();
+        });
+    }
+
+    const modalEl = document.getElementById('onDutyModal');
+    if (modalEl) {
+        modalEl.addEventListener('show.bs.modal', async () => {
+            await loadOnDutyRoster();
+        });
+    }
+}
+
+async function loadOnDutyRoster() {
+    const grid = document.getElementById('onDutyGrid');
+    if (!grid) return;
+
+    try {
+        const res = await fetch('/api/on-duty');
+        if (!res.ok) throw new Error(`HTTP error ${res.status}`);
+        const data = await res.json();
+
+        if (data.success) {
+            onDutyState.assistants = data.assistants || [];
+            onDutyState.counts = data.counts || { active: 0, scheduled: 0, total_on_duty: 0, total_today: 0 };
+            onDutyState.currentUserLab = data.current_user_lab || '';
+
+            // Update badge counters
+            const navCountEl = document.getElementById('navOnDutyCount');
+            const activeCountEl = document.getElementById('onDutyActiveCount');
+            const scheduledCountEl = document.getElementById('onDutyScheduledCount');
+            const totalTodayCountEl = document.getElementById('totalTodayCount');
+
+            if (navCountEl) navCountEl.textContent = onDutyState.counts.active;
+            if (activeCountEl) activeCountEl.textContent = onDutyState.counts.active;
+            if (scheduledCountEl) scheduledCountEl.textContent = onDutyState.counts.scheduled;
+            if (totalTodayCountEl) totalTodayCountEl.textContent = onDutyState.counts.total_today;
+
+            // Populate Lab Dropdown options
+            populateLabFilterOptions();
+
+            // Render cards
+            renderOnDutyGrid();
+        } else {
+            console.error('Failed to load on-duty roster:', data.error);
+        }
+    } catch (err) {
+        console.error('Error fetching on-duty roster:', err);
+        if (grid.innerHTML.includes('Checking duty roster...')) {
+            grid.innerHTML = `
+                <div class="alert alert-light border small text-muted text-center w-100 py-3 mb-0">
+                    <i class="bi bi-wifi-off me-1"></i> Unable to load live duty roster. Please check your network connection.
+                </div>
+            `;
+        }
+    }
+}
+
+function populateLabFilterOptions() {
+    const labMenu = document.getElementById('labFilterMenu');
+    if (!labMenu) return;
+
+    // Collect all unique labs
+    const labsSet = new Set();
+    onDutyState.assistants.forEach(a => {
+        if (a.laboratory && a.laboratory !== 'General') {
+            labsSet.add(a.laboratory);
+        }
+    });
+
+    const uniqueLabs = Array.from(labsSet).sort();
+    
+    // Find divider
+    const divider = document.getElementById('labFilterDivider');
+    if (!divider) return;
+
+    // Remove previously dynamically added items
+    const existingDynamic = labMenu.querySelectorAll('.dynamic-lab-item');
+    existingDynamic.forEach(el => el.remove());
+
+    uniqueLabs.forEach(lab => {
+        // Skip if already in the static menu (e.g. My Lab)
+        const alreadyPresent = labMenu.querySelector(`[data-lab="${lab}"]`);
+        if (!alreadyPresent) {
+            const li = document.createElement('li');
+            li.className = 'dynamic-lab-item';
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = `dropdown-item ${onDutyState.selectedLab === lab ? 'active' : ''}`;
+            btn.setAttribute('data-lab', lab);
+            btn.textContent = `Lab ${lab}`;
+            li.appendChild(btn);
+            labMenu.appendChild(li);
+        }
+    });
+}
+
+function renderOnDutyGrid() {
+    const grid = document.getElementById('onDutyGrid');
+    if (!grid) return;
+
+    let items = onDutyState.assistants;
+
+    // Filter by scope
+    if (onDutyState.scope === 'current') {
+        items = items.filter(a => a.is_on_duty_now);
+    } else {
+        // 'all' -> show anyone with schedule today, or active, or completed
+        items = items.filter(a => a.has_schedule_today || a.status === 'active' || a.status === 'completed');
+    }
+
+    // Filter by laboratory
+    if (onDutyState.selectedLab !== 'all') {
+        items = items.filter(a => (a.laboratory || '').toLowerCase() === onDutyState.selectedLab.toLowerCase());
+    }
+
+    if (items.length === 0) {
+        const labLabel = onDutyState.selectedLab === 'all' ? 'any laboratory' : `Lab ${onDutyState.selectedLab}`;
+        const message = onDutyState.scope === 'current'
+            ? `No student assistants are currently on duty in ${labLabel} right now.`
+            : `No student assistants scheduled for duty today in ${labLabel}.`;
+        
+        const suggestion = onDutyState.scope === 'current'
+            ? `<div class="mt-2"><button type="button" class="btn btn-sm btn-outline-primary" id="emptyStateViewAllBtn"><i class="bi bi-calendar3 me-1"></i>View All Today's Shifts</button></div>`
+            : '';
+
+        grid.innerHTML = `
+            <div class="on-duty-empty-state">
+                <i class="bi bi-people"></i>
+                <h6 class="fw-semibold text-dark mb-1">No Assistants On Duty</h6>
+                <p class="small text-muted mb-0">${message}</p>
+                ${suggestion}
+            </div>
+        `;
+
+        const viewAllBtn = document.getElementById('emptyStateViewAllBtn');
+        if (viewAllBtn) {
+            viewAllBtn.addEventListener('click', () => {
+                const filterAllBtn = document.getElementById('filterAllToday');
+                if (filterAllBtn) filterAllBtn.click();
+            });
+        }
+        return;
+    }
+
+    const cardsHtml = items.map(assistant => {
+        const isSelfClass = assistant.is_current_user ? 'is-self' : '';
+        const selfBadge = assistant.is_current_user ? '<span class="badge-self">You</span>' : '';
+
+        // Status badge presentation
+        let statusBadgeHtml = '';
+        if (assistant.status === 'active') {
+            statusBadgeHtml = `
+                <span class="on-duty-status-badge active">
+                    <span class="live-dot"></span>Active / Clocked In
+                </span>
+            `;
+        } else if (assistant.status === 'scheduled') {
+            statusBadgeHtml = `
+                <span class="on-duty-status-badge scheduled">
+                    <i class="bi bi-calendar-check"></i>Based on Schedule
+                </span>
+            `;
+        } else if (assistant.status === 'upcoming') {
+            statusBadgeHtml = `
+                <span class="on-duty-status-badge upcoming">
+                    <i class="bi bi-hourglass-top"></i>Upcoming Shift
+                </span>
+            `;
+        } else if (assistant.status === 'completed') {
+            statusBadgeHtml = `
+                <span class="on-duty-status-badge completed">
+                    <i class="bi bi-check2-circle"></i>Shift Completed
+                </span>
+            `;
+        } else {
+            statusBadgeHtml = `
+                <span class="on-duty-status-badge off">
+                    <i class="bi bi-moon"></i>Off Duty
+                </span>
+            `;
+        }
+
+        // Detail rows
+        let detailHtml = '';
+        if (assistant.status === 'active') {
+            detailHtml = `
+                <div class="on-duty-detail-row">
+                    <i class="bi bi-play-circle-fill text-success"></i>
+                    <span>Clocked in at <strong class="font-mono">${escapeHtml(assistant.clock_in_time)}</strong></span>
+                </div>
+                <div class="on-duty-detail-row text-muted">
+                    <i class="bi bi-clock-history"></i>
+                    <span>Active for <strong class="text-dark font-mono">${escapeHtml(assistant.active_duration)}</strong> &bull; ${escapeHtml(assistant.schedule_text)}</span>
+                </div>
+            `;
+        } else if (assistant.status === 'scheduled') {
+            detailHtml = `
+                <div class="on-duty-detail-row">
+                    <i class="bi bi-clock-fill text-warning"></i>
+                    <span>Shift: <strong class="font-mono text-dark">${escapeHtml(assistant.schedule_text)}</strong></span>
+                </div>
+                <div class="on-duty-detail-row text-muted">
+                    <i class="bi bi-info-circle"></i>
+                    <span>Not clocked in yet</span>
+                </div>
+            `;
+        } else if (assistant.status === 'upcoming') {
+            detailHtml = `
+                <div class="on-duty-detail-row">
+                    <i class="bi bi-calendar-event text-secondary"></i>
+                    <span>${escapeHtml(assistant.details)}</span>
+                </div>
+                <div class="on-duty-detail-row text-muted">
+                    <i class="bi bi-clock"></i>
+                    <span>Shift: ${escapeHtml(assistant.schedule_text)}</span>
+                </div>
+            `;
+        } else {
+            detailHtml = `
+                <div class="on-duty-detail-row text-muted">
+                    <i class="bi bi-clock-history"></i>
+                    <span>${escapeHtml(assistant.details)}</span>
+                </div>
+            `;
+        }
+
+        return `
+            <article class="on-duty-card status-${assistant.status} ${isSelfClass}" aria-label="${escapeHtml(assistant.full_name)} on duty status">
+                <div>
+                    <div class="on-duty-card-header">
+                        <div class="on-duty-avatar" aria-hidden="true">${escapeHtml(assistant.initials)}</div>
+                        <div class="on-duty-user-meta">
+                            <div class="on-duty-user-name">
+                                <span title="${escapeHtml(assistant.full_name)}">${escapeHtml(assistant.full_name)}</span>
+                                ${selfBadge}
+                            </div>
+                            <div class="on-duty-user-sub">
+                                <span class="on-duty-lab-pill"><i class="bi bi-geo-alt-fill me-1 text-primary"></i>Lab ${escapeHtml(assistant.laboratory)}</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div>
+                        ${statusBadgeHtml}
+                    </div>
+                </div>
+                <div class="on-duty-card-details">
+                    ${detailHtml}
+                </div>
+            </article>
+        `;
+    }).join('');
+
+    grid.innerHTML = cardsHtml;
+}
+
+function escapeHtml(str) {
+    if (!str) return '';
+    return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
 }
