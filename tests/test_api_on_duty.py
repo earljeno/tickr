@@ -141,3 +141,20 @@ def test_on_duty_completed_shift(app, gia_client):
         john = next(a for a in data["assistants"] if a["user_id"] == "2024001")
         assert john["status"] == "completed"
         assert john["is_on_duty_now"] is False
+
+
+def test_on_duty_special_user_error_status(app, gia_client, monkeypatch):
+    """User in SPECIAL_USER_IDS appears in on-duty roster with error status when not clocked in."""
+    monkeypatch.setenv("SPECIAL_USER_IDS", "2024001")
+    res = gia_client.get("/api/on-duty")
+    assert res.status_code == 200
+    data = res.get_json()
+    assert data["success"] is True
+
+    john = next(a for a in data["assistants"] if a["user_id"] == "2024001")
+    assert john["status"] == "error"
+    assert john["status_label"] == "Something went wrong"
+    assert john["badge_class"] == "error"
+    assert john["is_on_duty_now"] is True
+    assert john["has_schedule_today"] is True
+    assert data["counts"]["error"] >= 1

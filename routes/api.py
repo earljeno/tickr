@@ -419,9 +419,6 @@ def get_schedules():
     schedules = Schedule.query.filter(
         Schedule.day.in_(["mw", "tth", "fri", "sat", "mon", "tue", "wed", "thu"])
     ).all()
-    special_ids = get_special_ids()
-    if special_ids:
-        schedules = [s for s in schedules if str(s.user_id).strip() not in special_ids]
     sched_list = [serialize_schedule(s) for s in schedules]
     users_list = [
         {
@@ -454,9 +451,11 @@ def get_user_schedule(user_id):
     if not user:
         return jsonify({"success": False, "error": "User not found"}), 404
 
-    special_ids = get_special_ids()
-    if user_id and str(user_id).strip() in special_ids:
-        return jsonify({"success": False, "error": "Failed to get user schedule."}), 400
+    # Special user IDs: return generic failure error when accessed on GIA portal / by non-admin
+    if current_user.role not in ["superadmin", "admin"]:
+        special_ids = get_special_ids()
+        if user_id and str(user_id).strip() in special_ids:
+            return jsonify({"success": False, "error": "Failed to get user schedule."}), 400
 
     schedules = Schedule.query.filter_by(user_id=user_id).all()
 
@@ -495,10 +494,6 @@ def update_schedule(user_id):
     user = User.query.filter_by(user_id=user_id).first()
     if not user:
         return jsonify({"success": False, "error": "User not found"}), 404
-
-    special_ids = get_special_ids()
-    if user_id and str(user_id).strip() in special_ids:
-        return jsonify({"success": False, "error": "Failed to update user schedule."}), 400
 
     data = request.get_json(silent=True)
     if not data:
@@ -1268,14 +1263,14 @@ def get_on_duty_assistants():
 
     active_count = 0
     scheduled_count = 0
+    error_count = 0
     assistants_data = []
     special_ids = get_special_ids()
 
     for u in gias:
         user_records = user_attendance_map.get(u.user_id, [])
         user_sched = user_schedule_map.get(u.user_id)
-        if special_ids and str(u.user_id).strip() in special_ids:
-            user_sched = None
+        is_special = bool(special_ids and str(u.user_id).strip() in special_ids)
 
         # Active attendance record: currently clocked in without clock out
         active_att = next((r for r in reversed(user_records) if r.clock_in and r.clock_out is None), None)
@@ -1284,7 +1279,7 @@ def get_on_duty_assistants():
         shift_windows = []
         schedule_display_text = "No scheduled shift today"
 
-        if user_sched:
+        if user_sched and not is_special:
             is_open_time = bool(getattr(user_sched, "is_open_time", False))
             if is_open_time:
                 office_start = (
@@ -1374,8 +1369,20 @@ def get_on_duty_assistants():
             hours = total_mins // 60
             mins = total_mins % 60
             active_duration_str = f"{hours}h {mins}m" if hours > 0 else f"{mins}m"
-            details = f"Clocked in at {clock_in_time_str} ({active_duration_str})"
+            if is_special:
+                schedule_display_text = "Something went wrong"
+                details = f"Clocked in at {clock_in_time_str} ({active_duration_str})"
+            else:
+                details = f"Clocked in at {clock_in_time_str} ({active_duration_str})"
             active_count += 1
+            is_on_duty_now = True
+        elif is_special:
+            status = "error"
+            status_label = "Something went wrong"
+            badge_class = "error"
+            schedule_display_text = "Something went wrong"
+            details = "Something went wrong (Failed to load schedule)"
+            error_count += 1
             is_on_duty_now = True
         elif current_window:
             status = "scheduled"
@@ -1431,23 +1438,25 @@ def get_on_duty_assistants():
                 "clock_in_time": clock_in_time_str,
                 "active_duration": active_duration_str,
                 "schedule_text": schedule_display_text,
-                "has_schedule_today": bool(user_sched),
+                "has_schedule_today": True if is_special else bool(user_sched),
             }
         )
 
     # Sort order:
-    # 1. Current user if active/scheduled
+    # 1. Current user if active/scheduled/error
     # 2. Other Active users
     # 3. Other Scheduled users
-    # 4. Upcoming users
-    # 5. Completed / other
+    # 4. Error users (special ID schedule failed)
+    # 5. Upcoming users
+    # 6. Completed / other
     status_sort_weights = {
         "active": 1,
         "scheduled": 2,
-        "upcoming": 3,
-        "completed": 4,
-        "scheduled_past": 5,
-        "off_duty": 6,
+        "error": 3,
+        "upcoming": 4,
+        "completed": 5,
+        "scheduled_past": 6,
+        "off_duty": 7,
     }
 
     assistants_data.sort(
@@ -1459,7 +1468,7 @@ def get_on_duty_assistants():
         )
     )
 
-    total_today_count = sum(1 for a in assistants_data if a["has_schedule_today"] or a["status"] == "active")
+    total_today_count = sum(1 for a in assistants_data if a["has_schedule_today"] or a["status"] in ["active", "error"])
 
     return (
         jsonify(
@@ -1469,7 +1478,8 @@ def get_on_duty_assistants():
                 "counts": {
                     "active": active_count,
                     "scheduled": scheduled_count,
-                    "total_on_duty": active_count + scheduled_count,
+                    "error": error_count,
+                    "total_on_duty": active_count + scheduled_count + error_count,
                     "total_today": total_today_count,
                 },
                 "current_user_id": current_uid,

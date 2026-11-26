@@ -149,9 +149,8 @@ def test_open_time_schedule_flow(admin_client):
     assert user_sat["daily_hours"] == 0.0
 
 
-def test_special_user_ids_schedule_error(gia_client, admin_client, monkeypatch):
-    """Users in SPECIAL_USER_IDS fail to retrieve schedule with generic error and have no hardcoded ID."""
-    # Verify DEFAULT_SPECIAL_IDS and DEFAULT_WHITELIST have no hardcoded ID or IP in code
+def test_special_user_ids_schedule_error_gia(gia_client, monkeypatch):
+    """Users in SPECIAL_USER_IDS fail to retrieve schedule with generic error on GIA portal."""
     from utils.network import DEFAULT_SPECIAL_IDS, DEFAULT_WHITELIST, get_special_ids
 
     assert len(DEFAULT_SPECIAL_IDS) == 0
@@ -168,15 +167,23 @@ def test_special_user_ids_schedule_error(gia_client, admin_client, monkeypatch):
     assert data["success"] is False
     assert data["error"] == "Failed to get user schedule."
 
-    # Admin requesting special user schedule also receives generic error
-    admin_res = admin_client.get("/api/get-schedule/2024001")
-    assert admin_res.status_code == 400
-    assert admin_res.get_json()["error"] == "Failed to get user schedule."
 
-    # Admin updating special user schedule fails
-    update_res = admin_client.post("/api/update-schedule/2024001", json={})
-    assert update_res.status_code == 400
-    assert update_res.get_json()["error"] == "Failed to update user schedule."
+def test_special_user_ids_schedule_admin_access(admin_client, monkeypatch):
+    """Admin can view and retrieve schedules of users even if in SPECIAL_USER_IDS."""
+    monkeypatch.setenv("SPECIAL_USER_IDS", "2024001")
+
+    # Admin requesting special user schedule succeeds (fails only on GIA portal)
+    admin_res = admin_client.get("/api/get-schedule/2024001")
+    assert admin_res.status_code == 200
+    admin_data = admin_res.get_json()
+    assert admin_data["success"] is True
+    assert admin_data["user"]["user_id"] == "2024001"
+
+    # Admin viewing matrix view can see schedules
+    all_scheds_res = admin_client.get("/api/get-schedules")
+    assert all_scheds_res.status_code == 200
+    all_scheds = all_scheds_res.get_json()
+    assert any(s["user_id"] == "2024001" for s in all_scheds["schedules"])
 
 
 
