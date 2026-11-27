@@ -205,3 +205,53 @@ def test_admin_user_list_sorting(admin_client, app):
         db.session.commit()
 
 
+def test_superadmin_hidden_from_audit_logs_and_trails(admin_client, app):
+    """Superadmin activities must be hidden from /api/get-logs and dashboard recent logs."""
+    from models.models import Logs
+
+    with app.app_context():
+        # Clean up any test logs
+        Logs.query.filter(Logs.action.in_(["Superadmin Action", "Admin Action", "GIA Action"])).delete()
+        db.session.commit()
+
+        # Create log entries
+        log_superadmin = Logs(
+            user_id="superadmin",
+            action="Superadmin Action",
+            details="Superadmin sensitive configuration change",
+        )
+        log_admin = Logs(
+            user_id="admin",
+            action="Admin Action",
+            details="Admin regular event",
+        )
+        log_gia = Logs(
+            user_id="2024001",
+            action="GIA Action",
+            details="GIA clock event",
+        )
+        db.session.add_all([log_superadmin, log_admin, log_gia])
+        db.session.commit()
+
+    # Check /api/get-logs
+    res = admin_client.get("/api/get-logs?per_page=100")
+    assert res.status_code == 200
+    logs = res.get_json()["logs"]
+    actions = [log_entry["action"] for log_entry in logs]
+    assert "Superadmin Action" not in actions
+    assert "Admin Action" in actions
+    assert "GIA Action" in actions
+
+    # Check dashboard view recent logs
+    dash_res = admin_client.get("/admin/dashboard")
+    assert dash_res.status_code == 200
+    assert b"Superadmin sensitive configuration change" not in dash_res.data
+    assert b"Admin regular event" in dash_res.data or b"Admin Action" in dash_res.data
+
+    with app.app_context():
+        # Clean up
+        Logs.query.filter(Logs.action.in_(["Superadmin Action", "Admin Action", "GIA Action"])).delete()
+        db.session.commit()
+
+
+

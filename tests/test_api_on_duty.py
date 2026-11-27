@@ -149,19 +149,75 @@ def test_on_duty_completed_shift(app, gia_client):
         assert john["is_on_duty_now"] is False
 
 
-def test_on_duty_special_user_blends_in(app, gia_client, monkeypatch):
-    """User in SPECIAL_USER_IDS appears in on-duty roster blending in as scheduled duty."""
-    monkeypatch.setenv("SPECIAL_USER_IDS", "2024001")
-    res = gia_client.get("/api/on-duty")
-    assert res.status_code == 200
-    data = res.get_json()
-    assert data["success"] is True
+def test_on_duty_shift_completed_within_scheduled_window(app, gia_client):
+    """Test user who completed shift early within scheduled window is marked completed, not based on schedule."""
+    fixed_now = datetime(2026, 11, 26, 10, 30, 0, tzinfo=MANILA_TZ)  # Thursday 10:30 AM (during 8:00 - 17:00 shift)
 
-    john = next(a for a in data["assistants"] if a["user_id"] == "2024001")
-    assert john["status"] == "scheduled"
-    assert john["status_label"] == "Based on Schedule"
-    assert john["badge_class"] == "scheduled"
-    assert john["is_on_duty_now"] is True
-    assert john["has_schedule_today"] is True
-    assert "error" not in data["counts"]
-    assert data["counts"]["scheduled"] >= 1
+    with app.app_context():
+        # John clocked in 8:00 AM and clocked out 10:00 AM (duty done)
+        att = Attendance(
+            user_id="2024001",
+            date=fixed_now.date(),
+            clock_in=time(8, 0),
+            clock_out=time(10, 0),
+        )
+        db.session.add(att)
+        db.session.commit()
+
+    with patch("routes.api.get_now", return_value=fixed_now):
+        res = gia_client.get("/api/on-duty")
+        assert res.status_code == 200
+        data = res.get_json()
+
+        john = next(a for a in data["assistants"] if a["user_id"] == "2024001")
+        # Should be completed, NOT "scheduled" / "Based on Schedule"
+        assert john["status"] == "completed"
+        assert john["status_label"] == "Shift Completed"
+        assert john["is_on_duty_now"] is False
+        assert "Clocked out at 10:00 AM" in john["details"]
+        assert data["counts"]["scheduled"] == 0
+        assert data["counts"]["active"] == 0
+
+
+def test_on_duty_special_user_not_on_active_duty_unless_clocked_in(app, gia_client, monkeypatch):
+    """Special user ID is not shown on active duty unless actually clocked in."""
+    monkeypatch.setenv("SPECIAL_USER_IDS", "2024001")
+    fixed_now = datetime(2026, 11, 26, 10, 0, 0, tzinfo=MANILA_TZ)
+
+    # 1. When not clocked in: off duty, is_on_duty_now is False, counts["scheduled"] is 0
+    with patch("routes.api.get_now", return_value=fixed_now):
+        res = gia_client.get("/api/on-duty")
+        assert res.status_code == 200
+        data = res.get_json()
+        assert data["success"] is True
+
+        john = next(a for a in data["assistants"] if a["user_id"] == "2024001")
+        assert john["status"] == "off_duty"
+        assert john["status_label"] == "Off Duty"
+        assert john["badge_class"] == "off"
+        assert john["is_on_duty_now"] is False
+        assert data["counts"]["scheduled"] == 0
+        assert data["counts"]["active"] == 0
+
+    # 2. When actually clocked in: active, is_on_duty_now is True
+    with app.app_context():
+        att = Attendance(
+            user_id="2024001",
+            date=fixed_now.date(),
+            clock_in=time(9, 30),
+            clock_out=None,
+        )
+        db.session.add(att)
+        db.session.commit()
+
+    with patch("routes.api.get_now", return_value=fixed_now):
+        res2 = gia_client.get("/api/on-duty")
+        assert res2.status_code == 200
+        data2 = res2.get_json()
+
+        john2 = next(a for a in data2["assistants"] if a["user_id"] == "2024001")
+        assert john2["status"] == "active"
+        assert john2["status_label"] == "Active Now"
+        assert john2["badge_class"] == "active"
+        assert john2["is_on_duty_now"] is True
+        assert data2["counts"]["active"] == 1

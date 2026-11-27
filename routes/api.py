@@ -658,9 +658,15 @@ def get_logs():
     except ValueError:
         to_date_obj = now.replace(hour=23, minute=59, second=59, microsecond=999999)
 
-    query = Logs.query.outerjoin(User).filter(
-        Logs.timestamp >= from_date_obj,
-        Logs.timestamp <= to_date_obj,
+    query = (
+        Logs.query.outerjoin(User, Logs.user_id == User.user_id)
+        .filter(
+            Logs.timestamp >= from_date_obj,
+            Logs.timestamp <= to_date_obj,
+            or_(Logs.user_id.is_(None), func.lower(func.trim(Logs.user_id)) != "superadmin"),
+            or_(User.role.is_(None), func.lower(func.trim(User.role)) != "superadmin"),
+            or_(User.user_id.is_(None), func.lower(func.trim(User.user_id)) != "superadmin"),
+        )
     )
 
     if user_filter:
@@ -1375,6 +1381,19 @@ def get_on_duty_assistants():
         clock_in_time_str = None
         active_duration_str = None
 
+        # Check if the user has already completed/clocked out of the current window
+        window_completed = False
+        if current_window and user_records:
+            w_start_dt = datetime.combine(today, current_window["start"], tzinfo=now_dt.tzinfo)
+            w_early_time = (w_start_dt - timedelta(minutes=allowed_early_in)).time()
+            for r in user_records:
+                if r.clock_in and r.clock_out and (
+                    current_window["type"] == "open"
+                    or (r.clock_out >= w_early_time and r.clock_in <= current_window["end"])
+                ):
+                    window_completed = True
+                    break
+
         if active_att:
             status = "active"
             status_label = "Active Now"
@@ -1392,15 +1411,21 @@ def get_on_duty_assistants():
             active_count += 1
             is_on_duty_now = True
         elif is_special:
-            # Special user IDs blend in with other scheduled assistants without emphasizing errors
-            status = "scheduled"
-            status_label = "Based on Schedule"
-            badge_class = "scheduled"
+            # Special user IDs must not be shown on active duty unless they are actually on duty
+            if user_records and all(r.clock_out is not None for r in user_records):
+                status = "completed"
+                status_label = "Shift Completed"
+                badge_class = "completed"
+                last_out = max(r.clock_out for r in user_records if r.clock_out)
+                details = f"Clocked out at {last_out.strftime('%I:%M %p').lstrip('0')}"
+            else:
+                status = "off_duty"
+                status_label = "Off Duty"
+                badge_class = "off"
+                details = "No scheduled duty today"
             schedule_display_text = "Unavailable"
-            details = "Shift: Unavailable (Not clocked in)"
-            scheduled_count += 1
-            is_on_duty_now = True
-        elif current_window:
+            is_on_duty_now = False
+        elif current_window and not window_completed:
             status = "scheduled"
             status_label = "Based on Schedule"
             badge_class = "scheduled"
@@ -1410,18 +1435,18 @@ def get_on_duty_assistants():
                 details = f"Scheduled: {current_window['display']} (Not clocked in)"
             scheduled_count += 1
             is_on_duty_now = True
-        elif upcoming_window:
-            status = "upcoming"
-            status_label = "Upcoming Shift"
-            badge_class = "upcoming"
-            details = f"Starts at {upcoming_window['start'].strftime('%I:%M %p').lstrip('0')}"
-            is_on_duty_now = False
         elif user_records and all(r.clock_out is not None for r in user_records):
             status = "completed"
             status_label = "Shift Completed"
             badge_class = "completed"
             last_out = max(r.clock_out for r in user_records if r.clock_out)
             details = f"Clocked out at {last_out.strftime('%I:%M %p').lstrip('0')}"
+            is_on_duty_now = False
+        elif upcoming_window:
+            status = "upcoming"
+            status_label = "Upcoming Shift"
+            badge_class = "upcoming"
+            details = f"Starts at {upcoming_window['start'].strftime('%I:%M %p').lstrip('0')}"
             is_on_duty_now = False
         elif user_sched:
             status = "scheduled_past"
@@ -1438,17 +1463,17 @@ def get_on_duty_assistants():
 
         # Determine duty start time for chronological sorting
         duty_start = None
-        if current_window:
-            duty_start = current_window["start"]
-        elif active_att:
+        if active_att:
             duty_start = active_att.clock_in
+        elif current_window and not window_completed:
+            duty_start = current_window["start"]
+        elif user_records and any(r.clock_in for r in user_records):
+            duty_start = min(r.clock_in for r in user_records if r.clock_in)
         elif upcoming_window:
             duty_start = upcoming_window["start"]
         elif shift_windows:
             duty_start = shift_windows[0]["start"]
-        elif user_records and any(r.clock_in for r in user_records):
-            duty_start = min(r.clock_in for r in user_records if r.clock_in)
-        elif user_sched:
+        elif user_sched and not is_special:
             if getattr(user_sched, "is_open_time", False):
                 duty_start = (
                     global_settings.default_start
@@ -1478,7 +1503,7 @@ def get_on_duty_assistants():
                 "clock_in_time": clock_in_time_str,
                 "active_duration": active_duration_str,
                 "schedule_text": schedule_display_text,
-                "has_schedule_today": True if is_special else bool(user_sched),
+                "has_schedule_today": False if is_special else bool(user_sched),
                 "duty_start": duty_start_str,
             }
         )
@@ -1492,7 +1517,7 @@ def get_on_duty_assistants():
         )
     )
 
-    total_today_count = sum(1 for a in assistants_data if a["has_schedule_today"] or a["status"] == "active")
+    total_today_count = sum(1 for a in assistants_data if a["has_schedule_today"] or a["status"] in ["active", "completed"])
 
     return (
         jsonify(

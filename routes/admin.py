@@ -10,7 +10,7 @@ from flask import (
     url_for,
 )
 from flask_login import current_user, login_required
-from sqlalchemy import case, func
+from sqlalchemy import case, func, or_
 
 from models.models import Attendance, GlobalSettings, Logs, Schedule, User, db
 from utils.decorators import admin_required
@@ -51,7 +51,11 @@ def dashboard():
     recent_logs = (
         db.session.query(Logs, User)
         .outerjoin(User, Logs.user_id == User.user_id)
-        .filter(Logs.user_id != "superadmin")
+        .filter(
+            or_(Logs.user_id.is_(None), func.lower(func.trim(Logs.user_id)) != "superadmin"),
+            or_(User.role.is_(None), func.lower(func.trim(User.role)) != "superadmin"),
+            or_(User.user_id.is_(None), func.lower(func.trim(User.user_id)) != "superadmin"),
+        )
         .order_by(Logs.timestamp.desc())
         .limit(3)
         .all()
