@@ -9,7 +9,7 @@ from datetime import date, datetime, time, timedelta
 import pandas as pd
 from flask import Blueprint, current_app, jsonify, request, send_file
 from flask_login import current_user, login_required
-from sqlalchemy import func, or_
+from sqlalchemy import case, func, or_
 
 from models.models import (
     Attendance,
@@ -80,7 +80,12 @@ def get_data():
 
     total = query.count()
     users = (
-        query.order_by(User.role, User.first_name)
+        query.order_by(
+            case((User.role.in_(["superadmin", "admin"]), 0), else_=1),
+            User.last_name.asc(),
+            User.first_name.asc(),
+            User.middle_name.asc(),
+        )
         .offset((page - 1) * per_page)
         .limit(per_page)
         .all()
@@ -252,7 +257,7 @@ def delete_user_page(user_id):
 def export_users():
     users = sorted(
         User.query.filter(User.role == "gia", User.status == "active").all(),
-        key=lambda x: (x.last_name, x.first_name),
+        key=lambda x: (x.last_name or "", x.first_name or "", x.middle_name or ""),
     )
 
     data = {
@@ -408,13 +413,21 @@ def get_schedules():
     if page and per_page and per_page > 0:
         page = max(page, 1)
         users = (
-            query.order_by(User.first_name)
+            query.order_by(
+                User.last_name.asc(),
+                User.first_name.asc(),
+                User.middle_name.asc(),
+            )
             .offset((page - 1) * per_page)
             .limit(per_page)
             .all()
         )
     else:
-        users = query.order_by(User.first_name).all()
+        users = query.order_by(
+            User.last_name.asc(),
+            User.first_name.asc(),
+            User.middle_name.asc(),
+        ).all()
 
     schedules = Schedule.query.filter(
         Schedule.day.in_(["mw", "tth", "fri", "sat", "mon", "tue", "wed", "thu"])

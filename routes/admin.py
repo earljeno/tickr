@@ -10,7 +10,7 @@ from flask import (
     url_for,
 )
 from flask_login import current_user, login_required
-from sqlalchemy import func
+from sqlalchemy import case, func
 
 from models.models import Attendance, GlobalSettings, Logs, Schedule, User, db
 from utils.decorators import admin_required
@@ -164,9 +164,16 @@ def dashboard():
 @login_required
 @admin_required
 def users():
-    users_list = User.query.filter(
-        User.role != "superadmin", User.status == "active"
-    ).all()
+    users_list = (
+        User.query.filter(User.role != "superadmin", User.status == "active")
+        .order_by(
+            case((User.role.in_(["superadmin", "admin"]), 0), else_=1),
+            User.last_name.asc(),
+            User.first_name.asc(),
+            User.middle_name.asc(),
+        )
+        .all()
+    )
     return render_template("admin/users.html", current_user=current_user, users=users_list)
 
 
@@ -175,7 +182,11 @@ def users():
 @login_required
 @admin_required
 def gia_schedule():
-    users_list = User.query.filter(User.role == "gia", User.status == "active").all()
+    users_list = (
+        User.query.filter(User.role == "gia", User.status == "active")
+        .order_by(User.last_name.asc(), User.first_name.asc(), User.middle_name.asc())
+        .all()
+    )
     schedules = Schedule.query.all()
     return render_template("admin/schedule.html", users=users_list, schedules=schedules)
 
@@ -187,7 +198,7 @@ def gia_schedule():
 def daily_logs():
     users_list = (
         User.query.filter(User.role == "gia", User.status == "active")
-        .order_by(User.first_name)
+        .order_by(User.last_name.asc(), User.first_name.asc(), User.middle_name.asc())
         .all()
     )
     today = get_now().date()
@@ -256,7 +267,7 @@ def export_pdf():
             User.query.filter(
                 User.role.notin_(["superadmin", "admin"]), User.status == "active"
             )
-            .order_by(User.last_name)
+            .order_by(User.last_name.asc(), User.first_name.asc(), User.middle_name.asc())
             .all()
         )
 
@@ -387,7 +398,12 @@ def gia_logs():
 
     gia_users = (
         User.query.filter(User.role == "gia")
-        .order_by(User.status.asc(), User.last_name.asc(), User.first_name.asc())
+        .order_by(
+            User.status.asc(),
+            User.last_name.asc(),
+            User.first_name.asc(),
+            User.middle_name.asc(),
+        )
         .all()
     )
 

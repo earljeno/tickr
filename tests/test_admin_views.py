@@ -147,3 +147,61 @@ def test_auto_clock_out_strict_endpoint(client, app):
         assert data["success"] is True
         assert "updated_count" in data
 
+
+def test_user_admin_format_name(app):
+    from models.models import User
+
+    with app.app_context():
+        u1 = User(user_id="99001", first_name="Juan", last_name="Santos", middle_name="Mercado")
+        assert u1.admin_format_name == "Santos, Juan M."
+
+        u2 = User(user_id="99002", first_name="Maria", last_name="Dela Cruz", middle_name="")
+        assert u2.admin_format_name == "Dela Cruz, Maria"
+
+        u3 = User(user_id="99003", first_name="Pedro", last_name="Penduko", middle_name=None)
+        assert u3.admin_format_name == "Penduko, Pedro"
+
+
+def test_admin_user_list_sorting(admin_client, app):
+    from models.models import User
+
+    with app.app_context():
+        # Clean up any test users if present
+        User.query.filter(User.user_id.in_(["99101", "99102", "99103", "99104"])).delete()
+        db.session.commit()
+
+        u_b = User(user_id="99101", first_name="Ana", last_name="Bautista", middle_name="C", role="gia", status="active")
+        u_b.set_password("pass123")
+        u_a = User(user_id="99102", first_name="Carlos", last_name="Alvarez", middle_name="B", role="gia", status="active")
+        u_a.set_password("pass123")
+        u_a2 = User(user_id="99103", first_name="Bernardo", last_name="Alvarez", middle_name="A", role="gia", status="active")
+        u_a2.set_password("pass123")
+        u_admin = User(user_id="99104", first_name="Zachary", last_name="Zuniga", role="admin", status="active")
+        u_admin.set_password("pass123")
+
+        db.session.add_all([u_b, u_a, u_a2, u_admin])
+        db.session.commit()
+
+        # Check /api/users-data sorting: admin first, then users (each group sorted by surname, first name, middle name)
+        res = admin_client.get("/api/users-data?per_page=100")
+        assert res.status_code == 200
+        users = res.get_json()["users"]
+
+        # Filter to our test users
+        test_users = [u for u in users if u["user_id"] in ["99101", "99102", "99103", "99104"]]
+        names = [f"{u['last_name']}, {u['first_name']}" for u in test_users]
+        assert names == ["Zuniga, Zachary", "Alvarez, Bernardo", "Alvarez, Carlos", "Bautista, Ana"]
+
+        # Check /api/get-schedules sorting (schedules exclude admins, sorted by surname, first name)
+        sched_res = admin_client.get("/api/get-schedules?per_page=100")
+        assert sched_res.status_code == 200
+        sched_users = sched_res.get_json()["users"]
+        test_sched_users = [u for u in sched_users if u["user_id"] in ["99101", "99102", "99103"]]
+        sched_names = [f"{u['last_name']}, {u['first_name']}" for u in test_sched_users]
+        assert sched_names == ["Alvarez, Bernardo", "Alvarez, Carlos", "Bautista, Ana"]
+
+        # Clean up
+        User.query.filter(User.user_id.in_(["99101", "99102", "99103", "99104"])).delete()
+        db.session.commit()
+
+
