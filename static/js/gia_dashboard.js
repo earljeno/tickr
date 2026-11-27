@@ -777,18 +777,6 @@ async function loadOnDutyRoster() {
             if (scheduledCountEl) scheduledCountEl.textContent = onDutyState.counts.scheduled;
             if (totalTodayCountEl) totalTodayCountEl.textContent = onDutyState.counts.total_today;
 
-            const errorBadgeEl = document.getElementById('onDutyErrorBadge');
-            const errorCountEl = document.getElementById('onDutyErrorCount');
-            if (errorBadgeEl && errorCountEl) {
-                const errCount = onDutyState.counts.error || 0;
-                errorCountEl.textContent = errCount;
-                if (errCount > 0) {
-                    errorBadgeEl.classList.remove('d-none');
-                } else {
-                    errorBadgeEl.classList.add('d-none');
-                }
-            }
-
             // Populate Lab Dropdown options
             populateLabFilterOptions();
 
@@ -858,14 +846,26 @@ function renderOnDutyGrid() {
     if (onDutyState.scope === 'current') {
         items = items.filter(a => a.is_on_duty_now);
     } else {
-        // 'all' -> show anyone with schedule today, or active, or completed, or error
-        items = items.filter(a => a.has_schedule_today || a.status === 'active' || a.status === 'completed' || a.status === 'error');
+        // 'all' -> show anyone with schedule today, or active, or completed
+        items = items.filter(a => a.has_schedule_today || a.status === 'active' || a.status === 'completed');
     }
 
     // Filter by laboratory
     if (onDutyState.selectedLab !== 'all') {
         items = items.filter(a => (a.laboratory || '').toLowerCase() === onDutyState.selectedLab.toLowerCase());
     }
+
+    // Sort by duty start time then name
+    items.sort((a, b) => {
+        const startA = a.duty_start || '99:99';
+        const startB = b.duty_start || '99:99';
+        if (startA !== startB) {
+            return startA.localeCompare(startB);
+        }
+        const nameA = `${a.first_name || ''} ${a.last_name || ''}`.trim().toLowerCase();
+        const nameB = `${b.first_name || ''} ${b.last_name || ''}`.trim().toLowerCase();
+        return nameA.localeCompare(nameB);
+    });
 
     if (items.length === 0) {
         const labLabel = onDutyState.selectedLab === 'all' ? 'any laboratory' : `Lab ${onDutyState.selectedLab}`;
@@ -914,12 +914,6 @@ function renderOnDutyGrid() {
                     <i class="bi bi-calendar-check"></i>Based on Schedule
                 </span>
             `;
-        } else if (assistant.status === 'error') {
-            statusBadgeHtml = `
-                <span class="on-duty-status-badge error">
-                    <i class="bi bi-exclamation-triangle-fill"></i>Something went wrong
-                </span>
-            `;
         } else if (assistant.status === 'upcoming') {
             statusBadgeHtml = `
                 <span class="on-duty-status-badge upcoming">
@@ -951,17 +945,6 @@ function renderOnDutyGrid() {
                 <div class="on-duty-detail-row text-muted">
                     <i class="bi bi-clock-history"></i>
                     <span>Active for <strong class="text-dark font-mono">${escapeHtml(assistant.active_duration)}</strong> &bull; ${escapeHtml(assistant.schedule_text)}</span>
-                </div>
-            `;
-        } else if (assistant.status === 'error') {
-            detailHtml = `
-                <div class="on-duty-detail-row text-danger">
-                    <i class="bi bi-exclamation-triangle-fill"></i>
-                    <span><strong>Something went wrong</strong></span>
-                </div>
-                <div class="on-duty-detail-row text-muted">
-                    <i class="bi bi-calendar-x"></i>
-                    <span>Failed to load schedule</span>
                 </div>
             `;
         } else if (assistant.status === 'scheduled') {

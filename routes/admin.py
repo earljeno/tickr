@@ -61,7 +61,7 @@ def dashboard():
     for log, user in recent_logs:
         first_init = user.first_name[0].upper() if (user and user.first_name) else "S"
         last_init = user.last_name[0].upper() if (user and user.last_name) else "Y"
-        user_name = f"{user.first_name} {user.last_name}" if user else "System"
+        user_name = user.admin_format_name if user else "System"
 
         status_text = "Recorded"
         status_class = "neutral"

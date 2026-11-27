@@ -316,7 +316,7 @@ def export_gia_logs():
             {
                 "Date": r.date.strftime("%Y-%m-%d"),
                 "User ID": user.user_id,
-                "Name": f"{user.last_name}, {user.first_name}",
+                "Name": user.admin_format_name,
                 "Clock In": cin,
                 "Clock Out": cout,
                 "Rendered Hours": hours,
@@ -425,6 +425,8 @@ def get_schedules():
             "user_id": u.user_id,
             "first_name": u.first_name,
             "last_name": u.last_name,
+            "middle_name": u.middle_name,
+            "full_name": u.admin_format_name,
             "role": u.role,
             "status": u.status,
             "laboratory": u.laboratory or "",
@@ -461,7 +463,10 @@ def get_user_schedule(user_id):
 
     user_data = {
         "user_id": user.user_id,
-        "full_name": f"{user.first_name} {user.last_name}",
+        "first_name": user.first_name,
+        "last_name": user.last_name,
+        "middle_name": user.middle_name,
+        "full_name": user.admin_format_name if current_user.role in ["superadmin", "admin"] else f"{user.first_name} {user.last_name}",
     }
 
     user_schedules = [
@@ -599,7 +604,7 @@ def serialize_logs(log_entry):
     user_name = "System"
 
     if log_entry.user:
-        user_name = f"{log_entry.user.first_name} {log_entry.user.last_name}"
+        user_name = log_entry.user.admin_format_name
         role = "Admin" if log_entry.user.role in ["superadmin", "admin"] else "GIA"
     elif log_entry.user_id:
         user_name = f"User ({log_entry.user_id})"
@@ -706,7 +711,7 @@ def serialize_drecords(s):
         first_i = s.user.first_name[0].upper() if s.user.first_name else ""
         last_i = s.user.last_name[0].upper() if s.user.last_name else ""
         name_init = f"{first_i}{last_i}" or "NA"
-        full_name = f"{s.user.first_name} {s.user.last_name}"
+        full_name = s.user.admin_format_name
 
     return {
         "name_initial": name_init,
@@ -750,7 +755,7 @@ def get_user_log(log_id):
     if not record:
         return jsonify({"success": False, "error": "Log record not found"}), 404
 
-    user_name = f"{record.user.first_name} {record.user.last_name}" if record.user else "Unknown"
+    user_name = record.user.admin_format_name if record.user else "Unknown"
     user_record = {
         "log_id": record.id,
         "full_name": user_name,
@@ -1263,7 +1268,6 @@ def get_on_duty_assistants():
 
     active_count = 0
     scheduled_count = 0
-    error_count = 0
     assistants_data = []
     special_ids = get_special_ids()
 
@@ -1369,20 +1373,19 @@ def get_on_duty_assistants():
             hours = total_mins // 60
             mins = total_mins % 60
             active_duration_str = f"{hours}h {mins}m" if hours > 0 else f"{mins}m"
+            details = f"Clocked in at {clock_in_time_str} ({active_duration_str})"
             if is_special:
-                schedule_display_text = "Something went wrong"
-                details = f"Clocked in at {clock_in_time_str} ({active_duration_str})"
-            else:
-                details = f"Clocked in at {clock_in_time_str} ({active_duration_str})"
+                schedule_display_text = "Unavailable"
             active_count += 1
             is_on_duty_now = True
         elif is_special:
-            status = "error"
-            status_label = "Something went wrong"
-            badge_class = "error"
-            schedule_display_text = "Something went wrong"
-            details = "Something went wrong (Failed to load schedule)"
-            error_count += 1
+            # Special user IDs blend in with other scheduled assistants without emphasizing errors
+            status = "scheduled"
+            status_label = "Based on Schedule"
+            badge_class = "scheduled"
+            schedule_display_text = "Unavailable"
+            details = "Shift: Unavailable (Not clocked in)"
+            scheduled_count += 1
             is_on_duty_now = True
         elif current_window:
             status = "scheduled"
@@ -1420,6 +1423,30 @@ def get_on_duty_assistants():
             details = "No scheduled duty today"
             is_on_duty_now = False
 
+        # Determine duty start time for chronological sorting
+        duty_start = None
+        if current_window:
+            duty_start = current_window["start"]
+        elif active_att:
+            duty_start = active_att.clock_in
+        elif upcoming_window:
+            duty_start = upcoming_window["start"]
+        elif shift_windows:
+            duty_start = shift_windows[0]["start"]
+        elif user_records and any(r.clock_in for r in user_records):
+            duty_start = min(r.clock_in for r in user_records if r.clock_in)
+        elif user_sched:
+            if getattr(user_sched, "is_open_time", False):
+                duty_start = (
+                    global_settings.default_start
+                    if global_settings and global_settings.default_start
+                    else time(7, 30)
+                )
+            elif user_sched.start_time:
+                duty_start = user_sched.start_time
+
+        duty_start_str = duty_start.strftime("%H:%M") if duty_start else None
+
         assistants_data.append(
             {
                 "user_id": u.user_id,
@@ -1439,36 +1466,20 @@ def get_on_duty_assistants():
                 "active_duration": active_duration_str,
                 "schedule_text": schedule_display_text,
                 "has_schedule_today": True if is_special else bool(user_sched),
+                "duty_start": duty_start_str,
             }
         )
 
-    # Sort order:
-    # 1. Current user if active/scheduled/error
-    # 2. Other Active users
-    # 3. Other Scheduled users
-    # 4. Error users (special ID schedule failed)
-    # 5. Upcoming users
-    # 6. Completed / other
-    status_sort_weights = {
-        "active": 1,
-        "scheduled": 2,
-        "error": 3,
-        "upcoming": 4,
-        "completed": 5,
-        "scheduled_past": 6,
-        "off_duty": 7,
-    }
-
+    # Sort order: duty start time then name (first_name, last_name)
     assistants_data.sort(
         key=lambda item: (
-            0 if (item["is_current_user"] and item["is_on_duty_now"]) else 1,
-            status_sort_weights.get(item["status"], 99),
-            0 if item["is_same_lab"] else 1,
-            item["first_name"].lower(),
+            item.get("duty_start") or "99:99",
+            (item.get("first_name") or "").lower(),
+            (item.get("last_name") or "").lower(),
         )
     )
 
-    total_today_count = sum(1 for a in assistants_data if a["has_schedule_today"] or a["status"] in ["active", "error"])
+    total_today_count = sum(1 for a in assistants_data if a["has_schedule_today"] or a["status"] == "active")
 
     return (
         jsonify(
@@ -1478,8 +1489,7 @@ def get_on_duty_assistants():
                 "counts": {
                     "active": active_count,
                     "scheduled": scheduled_count,
-                    "error": error_count,
-                    "total_on_duty": active_count + scheduled_count + error_count,
+                    "total_on_duty": active_count + scheduled_count,
                     "total_today": total_today_count,
                 },
                 "current_user_id": current_uid,

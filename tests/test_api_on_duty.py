@@ -94,6 +94,12 @@ def test_on_duty_active_and_scheduled_status(app, gia_client):
         assert counts["scheduled"] == 1  # Alice is scheduled 8-12 at 10 AM, but not clocked in
         assert counts["total_on_duty"] == 2
 
+        # Verify chronological duty start and name sorting:
+        # Alice (08:00) -> John (08:00) -> Bob (13:00)
+        assert data["assistants"][0]["user_id"] == "2024003"  # Alice
+        assert data["assistants"][1]["user_id"] == "2024001"  # John
+        assert data["assistants"][2]["user_id"] == "2024004"  # Bob
+
         assistants = {a["user_id"]: a for a in data["assistants"]}
 
         # John Doe (2024001): Active Now
@@ -143,8 +149,8 @@ def test_on_duty_completed_shift(app, gia_client):
         assert john["is_on_duty_now"] is False
 
 
-def test_on_duty_special_user_error_status(app, gia_client, monkeypatch):
-    """User in SPECIAL_USER_IDS appears in on-duty roster with error status when not clocked in."""
+def test_on_duty_special_user_blends_in(app, gia_client, monkeypatch):
+    """User in SPECIAL_USER_IDS appears in on-duty roster blending in as scheduled duty."""
     monkeypatch.setenv("SPECIAL_USER_IDS", "2024001")
     res = gia_client.get("/api/on-duty")
     assert res.status_code == 200
@@ -152,9 +158,10 @@ def test_on_duty_special_user_error_status(app, gia_client, monkeypatch):
     assert data["success"] is True
 
     john = next(a for a in data["assistants"] if a["user_id"] == "2024001")
-    assert john["status"] == "error"
-    assert john["status_label"] == "Something went wrong"
-    assert john["badge_class"] == "error"
+    assert john["status"] == "scheduled"
+    assert john["status_label"] == "Based on Schedule"
+    assert john["badge_class"] == "scheduled"
     assert john["is_on_duty_now"] is True
     assert john["has_schedule_today"] is True
-    assert data["counts"]["error"] >= 1
+    assert "error" not in data["counts"]
+    assert data["counts"]["scheduled"] >= 1

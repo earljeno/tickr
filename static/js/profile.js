@@ -22,7 +22,9 @@ function loadInfo() {
             document.getElementById('username').value = user.username; // Added username mapping
             
             // Handle visuals
-            const fullName = `${user.first_name} ${user.last_name}`;
+            const mi = (user.middle_name || '').trim();
+            const miSuffix = mi ? ` ${mi.charAt(0).toUpperCase()}.` : '';
+            const fullName = (user.last_name && user.first_name) ? `${user.last_name}, ${user.first_name}${miSuffix}` : (user.last_name || user.first_name);
             const initials = `${user.first_name[0]}${user.last_name[0]}`;
             
             const nameDisplay = document.getElementById('fullName');

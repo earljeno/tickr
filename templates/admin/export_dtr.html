@@ -133,7 +133,7 @@
                     showAlert('danger', 'Please select a valid month.');
                     return;
                 }
-                window.open(`/admin/export?month=${encodeURIComponent(month)}`, '_blank');
+                window.open(`/admin/export?month=${encodeURIComponent(month)}`, '_self');
             });
         }
     });

@@ -154,6 +154,9 @@ function renderUsers(users) {
         const safeInitials = typeof escapeHtml === 'function' ? escapeHtml(initials) : initials;
         const safeFirstName = typeof escapeHtml === 'function' ? escapeHtml(user.first_name || '-') : (user.first_name || '-');
         const safeLastName = typeof escapeHtml === 'function' ? escapeHtml(user.last_name || '') : (user.last_name || '');
+        const mi = (user.middle_name || '').trim();
+        const miSuffix = mi ? ` ${mi.charAt(0).toUpperCase()}.` : '';
+        const formattedName = (user.last_name && user.first_name) ? `${safeLastName}, ${safeFirstName}${miSuffix}` : (safeLastName || safeFirstName);
         const safeUserId = typeof escapeHtml === 'function' ? escapeHtml(user.user_id || '-') : (user.user_id || '-');
         const safePhone = typeof escapeHtml === 'function' ? escapeHtml(formatPhone(user.phone_number)) : formatPhone(user.phone_number);
         const safeLab = typeof escapeHtml === 'function' ? escapeHtml(formatLaboratory(user.laboratory)) : formatLaboratory(user.laboratory);
@@ -172,7 +175,7 @@ function renderUsers(users) {
                         </div>
                     </div>
                     <div>
-                        <div class="user-name">${safeFirstName} ${safeLastName}</div>
+                        <div class="user-name">${formattedName}</div>
                         <div class="user-email">${safeUserId}</div>
                     </div>
                 </div>
@@ -408,7 +411,10 @@ function setupListeners() {
                     return res.json();
                 })
                 .then(user => {
-                    document.getElementById('deleteUserName').textContent = `${user.first_name} ${user.last_name}`;
+                    const mi = (user.middle_name || '').trim();
+                    const miSuffix = mi ? ` ${mi.charAt(0).toUpperCase()}.` : '';
+                    const formattedName = (user.last_name && user.first_name) ? `${user.last_name}, ${user.first_name}${miSuffix}` : (user.last_name || user.first_name);
+                    document.getElementById('deleteUserName').textContent = formattedName;
                     const modalElement = document.getElementById('deleteUserModal');
                     const modal = bootstrap.Modal.getOrCreateInstance(modalElement);
                     modal.show();

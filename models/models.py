@@ -72,6 +72,18 @@ class User(UserMixin, db.Model):
         middle = f" {self.middle_name[0]}." if self.middle_name else ""
         return f"{self.first_name}{middle} {self.last_name}"
 
+    @property
+    def admin_format_name(self) -> str:
+        """Format name as '[surname], [first name] [mi].' for admin UI."""
+        mi = f" {self.middle_name.strip()[0].upper()}." if self.middle_name and self.middle_name.strip() else ""
+        last = self.last_name.strip() if self.last_name else ""
+        first = self.first_name.strip() if self.first_name else ""
+        if last and first:
+            return f"{last}, {first}{mi}"
+        if last:
+            return last
+        return first or self.user_id
+
     def __repr__(self) -> str:
         return f"<User {self.user_id} ({self.role})>"
 

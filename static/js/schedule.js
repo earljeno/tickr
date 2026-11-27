@@ -421,13 +421,17 @@ async function loadSchedules() {
                 ? '<span class="badge bg-info-subtle text-info border border-info-subtle ms-2" style="font-size: 0.65rem;" title="Individual daily schedule assigned"><i class="bi bi-calendar3 me-1"></i>Daily</span>'
                 : '';
 
+            const mi = (u.middle_name || '').trim();
+            const miSuffix = mi ? ` ${mi.charAt(0).toUpperCase()}.` : '';
+            const formattedName = (u.last_name && u.first_name) ? `${u.last_name}, ${u.first_name}${miSuffix}` : (u.full_name || `${u.first_name || ''} ${u.last_name || ''}`.trim());
+
             let rowHTML = `
                 <td class="ps-4">
                     <div class="d-flex align-items-center">
                         <div class="user-avatar me-3">${(u.first_name[0] || '')}${(u.last_name[0] || '')}</div>
                         <div>
                             <div class="user-name d-flex align-items-center">
-                                ${u.first_name} ${u.last_name}
+                                ${formattedName}
                                 ${statusBadge}
                                 ${dailyScheduleBadge}
                             </div>

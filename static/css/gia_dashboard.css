@@ -690,16 +690,34 @@
   gap: 12px;
 }
 
+.modal-filter-bar .btn-group {
+  flex-shrink: 0;
+}
+
 .modal-filter-bar .btn-group .btn {
-  white-space: nowrap;
+  white-space: nowrap !important;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  line-height: 1.25;
+}
+
+.modal-filter-bar .btn-group .btn .badge {
+  line-height: 1;
+  font-weight: 600;
+  transition: all 0.15s ease-in-out;
 }
 
 .modal-filter-bar .btn-group .btn.active .badge {
   background-color: rgba(255, 255, 255, 0.25) !important;
   color: #fff !important;
   border-color: rgba(255, 255, 255, 0.4) !important;
+}
+
+.modal-filter-bar .btn-group .btn:hover:not(.active) .badge {
+  background-color: rgba(255, 255, 255, 0.3) !important;
+  color: #fff !important;
+  border-color: rgba(255, 255, 255, 0.5) !important;
 }
 
 .live-dot {
@@ -790,12 +808,6 @@
   border-color: #fef3c7;
 }
 
-.on-duty-card.status-error .on-duty-avatar {
-  background: linear-gradient(135deg, #dc2626 0%, #ef4444 100%);
-  border-color: #fee2e2;
-  color: #fff;
-}
-
 .on-duty-card.status-upcoming .on-duty-avatar,
 .on-duty-card.status-completed .on-duty-avatar,
 .on-duty-card.status-off_duty .on-duty-avatar {
@@ -872,12 +884,6 @@
   background-color: var(--status-warning-bg);
   color: var(--status-warning-text);
   border: 1px solid var(--status-warning-border);
-}
-
-.on-duty-status-badge.error {
-  background-color: var(--status-danger-bg, #fee2e2);
-  color: var(--status-danger-text, #991b1b);
-  border: 1px solid var(--status-danger-border, #fca5a5);
 }
 
 .on-duty-status-badge.upcoming {

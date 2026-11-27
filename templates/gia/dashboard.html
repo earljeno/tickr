@@ -273,9 +273,6 @@
                                 <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle rounded-pill font-mono" id="onDutyScheduledBadge">
                                     <span id="onDutyScheduledCount">0</span> on schedule
                                 </span>
-                                <span class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill font-mono d-none" id="onDutyErrorBadge">
-                                    <i class="bi bi-exclamation-triangle-fill me-1"></i><span id="onDutyErrorCount">0</span> issue
-                                </span>
                             </div>
                             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                         </div>
@@ -287,9 +284,9 @@
                     <!-- Filters and Controls Bar -->
                     <div class="modal-filter-bar mb-3 pb-3 border-bottom">
                         <!-- Scope Filter Buttons -->
-                        <div class="btn-group btn-group-sm" role="group" aria-label="Filter roster scope">
-                            <button type="button" class="btn btn-outline-primary active text-nowrap" id="filterCurrentlyOnDuty">Currently On Duty</button>
-                            <button type="button" class="btn btn-outline-primary text-nowrap d-inline-flex align-items-center" id="filterAllToday">
+                        <div class="btn-group btn-group-sm flex-shrink-0" role="group" aria-label="Filter roster scope">
+                            <button type="button" class="btn btn-outline-primary active text-nowrap d-inline-flex align-items-center justify-content-center" id="filterCurrentlyOnDuty">Currently On Duty</button>
+                            <button type="button" class="btn btn-outline-primary text-nowrap d-inline-flex align-items-center justify-content-center" id="filterAllToday">
                                 <span>All Today</span>
                                 <span class="badge rounded-pill bg-light text-primary border ms-1 font-mono" id="totalTodayCount">0</span>
                             </button>

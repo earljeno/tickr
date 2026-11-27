@@ -169,7 +169,7 @@
                             <select class="form-select" id="addEmployee" required>
                                 <option value="" disabled selected>Select Assistant</option>
                                 {% for user in users %}
-                                <option value="{{ user.user_id }}">{{ user.first_name }} {{ user.last_name }} ({{ user.user_id }})</option>
+                                <option value="{{ user.user_id }}">{{ user.admin_format_name }} ({{ user.user_id }})</option>
                                 {% endfor %}
                             </select>
                         </div>

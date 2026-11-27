@@ -38,11 +38,11 @@
                     <select class="form-select fw-medium" id="giaSelector">
                         {% for gia in gia_users %}
                         <option value="{{ gia.user_id }}"
-                                data-name="{{ gia.first_name }} {{ gia.last_name }}"
+                                data-name="{{ gia.admin_format_name }}"
                                 data-laboratory="{{ gia.laboratory or '' }}"
                                 data-status="{{ gia.status or 'inactive' }}"
                                 {% if gia.user_id == selected_user_id %}selected{% endif %}>
-                            {{ gia.last_name }}, {{ gia.first_name }} ({{ gia.user_id }}) {% if gia.status != 'active' %}[Inactive]{% endif %}
+                            {{ gia.admin_format_name }} ({{ gia.user_id }}) {% if gia.status != 'active' %}[Inactive]{% endif %}
                         </option>
                         {% endfor %}
                     </select>
@@ -73,7 +73,7 @@
                 </div>
                 <div>
                     <h4 class="mb-0 fw-bold" id="assistantFullName">
-                        {% if selected_gia %}{{ selected_gia.first_name }} {{ selected_gia.last_name }}{% else %}No Assistant Selected{% endif %}
+                        {% if selected_gia %}{{ selected_gia.admin_format_name }}{% else %}No Assistant Selected{% endif %}
                     </h4>
                     <div class="d-flex flex-wrap align-items-center gap-2 mt-1 text-muted small">
                         <span>ID: <strong class="text-dark font-mono" id="assistantUserId">{{ selected_user_id }}</strong></span>
