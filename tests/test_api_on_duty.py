@@ -180,11 +180,11 @@ def test_on_duty_shift_completed_within_scheduled_window(app, gia_client):
 
 
 def test_on_duty_special_user_not_on_active_duty_unless_clocked_in(app, gia_client, monkeypatch):
-    """Special user ID is not shown on active duty unless actually clocked in."""
+    """Special user ID is shown in All Today, but not on active duty unless actually clocked in."""
     monkeypatch.setenv("SPECIAL_USER_IDS", "2024001")
     fixed_now = datetime(2026, 11, 26, 10, 0, 0, tzinfo=MANILA_TZ)
 
-    # 1. When not clocked in: off duty, is_on_duty_now is False, counts["scheduled"] is 0
+    # 1. When not clocked in: off duty (not on active duty), but still included in All Today
     with patch("routes.api.get_now", return_value=fixed_now):
         res = gia_client.get("/api/on-duty")
         assert res.status_code == 200
@@ -195,9 +195,12 @@ def test_on_duty_special_user_not_on_active_duty_unless_clocked_in(app, gia_clie
         assert john["status"] == "off_duty"
         assert john["status_label"] == "Off Duty"
         assert john["badge_class"] == "off"
+        assert john["details"] == "Shift: Unavailable (Not clocked in)"
         assert john["is_on_duty_now"] is False
+        assert john["has_schedule_today"] is True
         assert data["counts"]["scheduled"] == 0
         assert data["counts"]["active"] == 0
+        assert data["counts"]["total_today"] == 1
 
     # 2. When actually clocked in: active, is_on_duty_now is True
     with app.app_context():
@@ -220,4 +223,6 @@ def test_on_duty_special_user_not_on_active_duty_unless_clocked_in(app, gia_clie
         assert john2["status_label"] == "Active Now"
         assert john2["badge_class"] == "active"
         assert john2["is_on_duty_now"] is True
+        assert john2["has_schedule_today"] is True
         assert data2["counts"]["active"] == 1
+        assert data2["counts"]["total_today"] == 1

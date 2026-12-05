@@ -1411,7 +1411,8 @@ def get_on_duty_assistants():
             active_count += 1
             is_on_duty_now = True
         elif is_special:
-            # Special user IDs must not be shown on active duty unless they are actually on duty
+            # Special user IDs must not be shown on active duty unless they are actually on duty,
+            # but should still remain visible in All Today.
             if user_records and all(r.clock_out is not None for r in user_records):
                 status = "completed"
                 status_label = "Shift Completed"
@@ -1422,7 +1423,7 @@ def get_on_duty_assistants():
                 status = "off_duty"
                 status_label = "Off Duty"
                 badge_class = "off"
-                details = "No scheduled duty today"
+                details = "Shift: Unavailable (Not clocked in)"
             schedule_display_text = "Unavailable"
             is_on_duty_now = False
         elif current_window and not window_completed:
@@ -1503,7 +1504,7 @@ def get_on_duty_assistants():
                 "clock_in_time": clock_in_time_str,
                 "active_duration": active_duration_str,
                 "schedule_text": schedule_display_text,
-                "has_schedule_today": False if is_special else bool(user_sched),
+                "has_schedule_today": True if is_special else bool(user_sched),
                 "duty_start": duty_start_str,
             }
         )
